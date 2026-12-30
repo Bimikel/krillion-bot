@@ -35,8 +35,9 @@ DEBUG = False
 
 # "Krillion #84", then 1 to 30 symbols (emoji, spaces, line breaks of any
 # kind), then the score. Letters aren't allowed in between, so chat like
-# "Krillion #84 took me 20 minutes" isn't saved as a score.
-PATTERN = re.compile(r"Krillion\s*#(\d+)\W{1,30}?(\d+)", re.IGNORECASE)
+# "Krillion #84 took me 20 minutes" isn't saved as a score. The score can't
+# run into a letter either, so "Krillion #84 2nd try" is ignored.
+PATTERN = re.compile(r"Krillion\s*#(\d+)\W{1,30}?(\d+)(?!\w)", re.IGNORECASE)
 
 # ---------- Database ----------
 db = sqlite3.connect(DB_PATH)
