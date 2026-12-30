@@ -36,8 +36,9 @@ DEBUG = False
 
 # "Krillion #84", then 1 to 30 symbols (emoji, spaces, line breaks of any
 # kind), then the score. Letters aren't allowed in between, so chat like
-# "Krillion #84 took me 20 minutes" isn't saved as a score.
-PATTERN = re.compile(r"Krillion\s*#(\d+)\W{1,30}?(\d+)", re.IGNORECASE)
+# "Krillion #84 took me 20 minutes" isn't saved as a score. The score can't
+# run into a letter either, so "Krillion #84 2nd try" isn't saved.
+PATTERN = re.compile(r"Krillion\s*#(\d+)\W{1,30}?(\d+)(?!\w)", re.IGNORECASE)
 
 # ---------- Database ----------
 db = sqlite3.connect(DB_PATH)
@@ -289,6 +290,34 @@ async def setchannel(interaction: discord.Interaction):
     )
     db.commit()
     await interaction.response.send_message("Daily summaries will be posted here. 🌊")
+
+
+@bot.tree.command(description="Remove one player's score for one puzzle (admins only)")
+@app_commands.describe(member="Whose score to remove", puzzle="Puzzle number, like 84")
+@app_commands.guild_only()
+@app_commands.default_permissions(administrator=True)
+async def removescore(interaction: discord.Interaction, member: discord.Member, puzzle: int):
+    # default_permissions only hides the command, and server settings can
+    # override it, so check here too.
+    if not interaction.permissions.administrator:
+        await interaction.response.send_message(
+            "Only server admins can remove scores.", ephemeral=True)
+        return
+    name = discord.utils.escape_markdown(member.display_name)
+    key = (interaction.guild_id, member.id, puzzle)
+    row = db.execute(
+        "SELECT score FROM results WHERE guild_id = ? AND user_id = ? AND puzzle = ?", key,
+    ).fetchone()
+    if row is None:
+        await interaction.response.send_message(
+            f"{name} has no saved score for Krillion #{puzzle}.",
+            ephemeral=True, allowed_mentions=NO_PINGS)
+        return
+    db.execute("DELETE FROM results WHERE guild_id = ? AND user_id = ? AND puzzle = ?", key)
+    db.commit()
+    await interaction.response.send_message(
+        f"Removed {name}'s score of {row[0]} for Krillion #{puzzle}.",
+        allowed_mentions=NO_PINGS)
 
 
 # ---------- Daily recap (12:05 AM in TIMEZONE) ----------
