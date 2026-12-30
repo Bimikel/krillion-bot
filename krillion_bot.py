@@ -33,9 +33,10 @@ TIMEZONE = ZoneInfo("America/New_York")
 # text of any message mentioning Krillion. Set to False once things work.
 DEBUG = False
 
-# "Krillion #84", then up to 30 non-digit characters (emoji, spaces,
-# line breaks of any kind), then the score.
-PATTERN = re.compile(r"Krillion\s*#(\d+)\D{0,30}?(\d+)", re.IGNORECASE)
+# "Krillion #84", then 1 to 30 symbols (emoji, spaces, line breaks of any
+# kind), then the score. Letters aren't allowed in between, so chat like
+# "Krillion #84 took me 20 minutes" isn't saved as a score.
+PATTERN = re.compile(r"Krillion\s*#(\d+)\W{1,30}?(\d+)", re.IGNORECASE)
 
 # ---------- Database ----------
 db = sqlite3.connect(DB_PATH)
