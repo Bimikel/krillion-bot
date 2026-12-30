@@ -12,6 +12,7 @@ import os
 import re
 import sqlite3
 import datetime
+import traceback
 from zoneinfo import ZoneInfo
 
 import discord
@@ -291,32 +292,43 @@ async def setchannel(interaction: discord.Interaction):
 
 
 # ---------- Daily recap (12:05 AM in TIMEZONE) ----------
+async def post_recap(guild_id: int, channel_id: int, reset: datetime.datetime):
+    """Post one server's final results for the puzzle that ended at `reset`."""
+    channel = bot.get_channel(channel_id)
+    if channel is None:
+        return
+    # The puzzle that ended at midnight: whatever was posted during yesterday
+    puzzle = latest_puzzle(guild_id, since=reset - datetime.timedelta(days=1), until=reset)
+    if puzzle is None:
+        return  # nobody played that puzzle here
+    text = await board_for_puzzle(channel.guild, puzzle)
+
+    # Rating changes from this puzzle
+    before = compute_elo(guild_id, through=puzzle - 1)
+    after = compute_elo(guild_id, through=puzzle)
+    changes = []
+    for user_id, (rating, _) in sorted(after.items(), key=lambda i: i[1][0], reverse=True):
+        old = before.get(user_id, (START_ELO, 0))[0]
+        if round(rating) != round(old) or user_id not in before:
+            changes.append(f"{await name_of(channel.guild, user_id)}: "
+                           f"{rating:.0f} ({rating - old:+.0f})")
+    if changes:
+        text += "\n\n**Elo changes**\n" + "\n".join(changes)
+
+    await channel.send("🌊 **Final results**\n" + text, allowed_mentions=NO_PINGS)
+
+
 @tasks.loop(time=datetime.time(hour=0, minute=5, tzinfo=TIMEZONE))
 async def daily_summary():
-    # The puzzle that ended at midnight: whatever was posted during yesterday
     reset = last_reset()
     for guild_id, channel_id in db.execute("SELECT guild_id, channel_id FROM settings").fetchall():
-        channel = bot.get_channel(channel_id)
-        if channel is None:
-            continue
-        puzzle = latest_puzzle(guild_id, since=reset - datetime.timedelta(days=1), until=reset)
-        if puzzle is None:
-            continue  # nobody played that puzzle here
-        text = await board_for_puzzle(channel.guild, puzzle)
-
-        # Rating changes from this puzzle
-        before = compute_elo(guild_id, through=puzzle - 1)
-        after = compute_elo(guild_id, through=puzzle)
-        changes = []
-        for user_id, (rating, _) in sorted(after.items(), key=lambda i: i[1][0], reverse=True):
-            old = before.get(user_id, (START_ELO, 0))[0]
-            if round(rating) != round(old) or user_id not in before:
-                changes.append(f"{await name_of(channel.guild, user_id)}: "
-                               f"{rating:.0f} ({rating - old:+.0f})")
-        if changes:
-            text += "\n\n**Elo changes**\n" + "\n".join(changes)
-
-        await channel.send("🌊 **Final results**\n" + text, allowed_mentions=NO_PINGS)
+        # An uncaught error would stop this loop for every server until the
+        # bot restarts, so log it and move on to the next one.
+        try:
+            await post_recap(guild_id, channel_id, reset)
+        except Exception:
+            print(f"Daily recap failed for server {guild_id}", flush=True)
+            traceback.print_exc()
 
 
 @daily_summary.before_loop
